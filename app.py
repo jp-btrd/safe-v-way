@@ -39,9 +39,9 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 # ---------- SETTINGS ----------
 WALK_SPEED_M_PER_S = 1.2      # assumed evacuation walking speed (about 72 m/min); an assumption, not measured
-MAX_SNAP_DISTANCE_M = 50000     # if a click is farther than this from any mapped street, reject it
+MAX_SNAP_DISTANCE_M = 1200     # if a click is farther than this from any mapped street, reject it
 CENTER_LAT, CENTER_LON = 14.684443, 120.990409   # (lat, lon) center of the demo area
-REPORT_AREA_M = 2000            # reports farther than this from the center are rejected
+REPORT_AREA_M = 1100            # reports farther than this from the center are rejected
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024   # 10 MB hard limit per request
 MAX_DESCRIPTION_CHARS = 300
 
@@ -113,6 +113,9 @@ state = {"version": 1}
 
 def bump_version():
     state["version"] += 1
+
+# on-site personnel tracking
+personnel = {}
 
 # Resident reports. Each one looks like:
 # {"id": 1, "lat": .., "lon": .., "description": "..", "photo": "abc123.jpg" or None,
@@ -193,22 +196,26 @@ def compute_route(lat, lon, target_zone_id=None):
     snap = haversine_m(lat, lon, n["y"], n["x"])
 
     # uncomment for limit
-    # if snap > MAX_SNAP_DISTANCE_M:
-    #     return {"ok": False, "error": "outside_area",
-    #             "message": "That spot is too far from any mapped street. Tap closer to a street inside the demo area."}, 422
+    if snap > MAX_SNAP_DISTANCE_M:
+        return {"ok": False, "error": "outside_area",
+                "message": "That spot is too far from any mapped street. Tap closer to a street inside the demo area."}, 422
 
     best = find_best_route(start_node, target_zone_id)
     if best is None:
         return {"ok": False, "error": "no_route",
                 "message": "No open safe zone can be reached from here right now."}, 404
 
+    path_coords = path_to_latlon(best["path"])
+    if path_coords:
+        path_coords[-1] = [best["zone"]["lat"], best["zone"]["lon"]]
+
     return {
         "ok": True,
         "zone": zone_public(best["zone"]),
         "distance_m": round(best["length"]),
         "walk_minutes": max(1, math.ceil(best["length"] / WALK_SPEED_M_PER_S / 60)),
-        "path": path_to_latlon(best["path"]),                   # [[lat, lon], ...] for Leaflet
-        "start_snap": [round(n["y"], 6), round(n["x"], 6)],     # where the click landed on a street
+        "path": path_coords,
+        "start_snap": [round(n["y"], 6), round(n["x"], 6)],
         "snap_distance_m": round(snap),
     }, 200
 
@@ -281,6 +288,40 @@ def api_route():
         result, status = compute_route(lat, lon, target_zone_id)
     return jsonify(result), status
 
+@app.route("/api/route-to-coord")
+def api_route_to_coord():
+    try:
+        lat = float(request.args["lat"])
+        lon = float(request.args["lon"])
+        dest_lat = float(request.args["dest_lat"])
+        dest_lon = float(request.args["dest_lon"])
+    except (KeyError, ValueError):
+        return jsonify(BAD_REQUEST[0]), BAD_REQUEST[1]
+        
+    with lock:
+        try:
+            start_node = int(ox.distance.nearest_nodes(G, X=lon, Y=lat))
+            end_node = int(ox.distance.nearest_nodes(G, X=dest_lon, Y=dest_lat))
+            
+            length, path = nx.single_source_dijkstra(G, start_node, target=end_node, weight=edge_cost)
+            
+            path_coords = path_to_latlon(path)
+            if path_coords:
+                path_coords[-1] = [round(dest_lat, 6), round(dest_lon, 6)]
+                
+            n = G.nodes[start_node]
+            snap = haversine_m(lat, lon, n["y"], n["x"])
+            
+            return jsonify({
+                "ok": True,
+                "distance_m": round(length),
+                "walk_minutes": max(1, math.ceil(length / WALK_SPEED_M_PER_S / 60)),
+                "path": path_coords,
+                "start_snap": [round(n["y"], 6), round(n["x"], 6)],
+                "snap_distance_m": round(snap),
+            }), 200
+        except nx.NetworkXNoPath:
+            return jsonify({"ok": False, "error": "no_route", "message": "no route"}), 404
 
 @app.route("/api/state")
 def api_state():
@@ -296,7 +337,8 @@ def api_state():
                        for b in blocked_list],
             "hazard_zones": hazard_zones,
             "live_hazards": live_hazards,
-            "haz_bldgs": haz_bldgs
+            "haz_bldgs": haz_bldgs,
+            "personnel": list(personnel.values())
         })
 
 # ---------- TEMPORARY DEV TOOLS (no password; Steps 4 and 5 replace them with the real admin tools) ----------
@@ -433,6 +475,25 @@ def api_submit_report():
 
     return jsonify(ok=True, id=report["id"], message="Report received. An admin will review it."), 201
 
+# api for on-site personnel
+@app.route("/api/personnel/update", methods=["POST"])
+def update_personnel():
+    data = request.get_json(silent=True) or {}
+    try:
+        pid = str(data["id"])
+        lat = float(data["lat"])
+        lon = float(data["lon"])
+        is_duty = bool(data["is_duty"])
+    except (KeyError, ValueError, TypeError):
+        return jsonify(ok=False, message="Invalid data"), 400
+
+    with lock:
+        if is_duty:
+            personnel[pid] = {"lat": round(lat, 6), "lon": round(lon, 6), "is_duty": True}
+        else:
+            personnel.pop(pid, None)
+        bump_version()
+    return jsonify(ok=True)
 
 @app.route("/uploads/<path:filename>")
 def serve_upload(filename):

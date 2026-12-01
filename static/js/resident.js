@@ -14,7 +14,7 @@
 
 // ---------- SETTINGS ----------
 const CENTER = [14.684443, 120.990409];   // [lat, lon] center of the demo area
-const RADIUS_M = 2000;
+const RADIUS_M = 1000;
 const POLL_MS = 4000;                     // ask the server for updates every 4 seconds
 
 // ---------- MAP SETUP ----------
@@ -37,6 +37,9 @@ let currentZones = []; // store zones for the home list
 let isMapViewOnly = false;
 let userGpsCoords = null;
 let isPickingLocation = false;
+let personnelMap = null;
+let personnelWatchId = null;
+let personnelId = Math.random().toString(36).substring(2, 9);
 
 // Report State
 let reportLatLng = null;
@@ -196,6 +199,128 @@ $("btn-back-home").addEventListener("click", () => {
   document.querySelector('[data-target="view-home"]').click();
 });
 
+//fire proximity alert
+function getDistanceInMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371e3;
+  const toRad = (value) => value * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+let isInDangerZone = false;
+
+function checkFireProximity(liveHazards) {
+  if (!userGpsCoords) return;
+  
+  const FIRE_DANGER_RADIUS = 150;
+  let inDanger = false;
+  
+  liveHazards.forEach(h => {
+    if (h.type === "fire" && h.status === "active") {
+      const dist = getDistanceInMeters(userGpsCoords.lat, userGpsCoords.lng, h.lat, h.lon);
+      if (dist <= FIRE_DANGER_RADIUS) {
+        inDanger = true;
+      }
+    }
+  });
+
+  if (inDanger !== isInDangerZone) {
+    isInDangerZone = inDanger;
+    const card = document.getElementById("main-safety-card");
+    const title = document.getElementById("safety-title");
+    const desc = document.getElementById("safety-desc");
+    const btn = document.getElementById("btn-evacuate");
+
+    if (isInDangerZone) {
+      card.style.background = "#ea1000";
+      card.style.color = "#fff";
+      title.textContent = "FIRE NEARBY";
+      desc.textContent = "there is an active fire near your current location, evacuate ASAP";
+      desc.style.color = "#fff";
+      btn.style.background = "#F4B000";
+      btn.style.color = "#1f1f1f";
+      btn.style.borderColor = "#1f1f1f";
+      btn.textContent = "EVACUATE NOW";
+    } else {
+      card.style.background = "";
+      card.style.color = "";
+      title.textContent = "Are you safe?";
+      desc.textContent = "if you need to evacuate, this will guide you to the nearest evacuation center with available space";
+      desc.style.color = "";
+      btn.style.background = "";
+      btn.style.color = "";
+      btn.style.borderColor = "";
+      btn.textContent = "Evacuate Now";
+    }
+  }
+}
+
+// ---------- LANDING PAGE & PERSONNEL ----------
+window.selectRole = (role) => {
+  if (role === 'resident') {
+    document.getElementById('view-landing').classList.remove('active');
+    document.getElementById('view-home').classList.add('active');
+    document.getElementById('nav-home-btn').style.display = 'flex';
+    document.getElementById('bottom-nav').style.display = 'flex';
+  } else {
+    document.getElementById('view-landing').classList.remove('active');
+    document.getElementById('view-personnel').classList.add('active');
+    document.getElementById('bottom-nav').style.display = 'none';
+  }
+};
+
+document.getElementById('btn-duty-on').addEventListener('click', () => {
+  document.getElementById('personnel-status').textContent = "Current Status: On Duty";
+  startPersonnelTracking();
+  setTimeout(() => mainMap.invalidateSize(), 50);
+});
+
+document.getElementById('btn-duty-off').addEventListener('click', () => {
+  document.getElementById('personnel-status').textContent = "Current Status: Off Duty";
+  stopPersonnelTracking();
+});
+
+function startPersonnelTracking() {
+  if (!navigator.geolocation) return alert("Geolocation not supported.");
+  
+  if (personnelWatchId) navigator.geolocation.clearWatch(personnelWatchId);
+  
+  personnelWatchId = navigator.geolocation.watchPosition(
+    (pos) => {
+      const payload = {
+        id: personnelId,
+        lat: pos.coords.latitude,
+        lon: pos.coords.longitude,
+        is_duty: true
+      };
+      fetch("/api/personnel/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+    },
+    (err) => console.error("Error tracking location:", err),
+    { enableHighAccuracy: true, maximumAge: 10000, timeout: 5000 }
+  );
+}
+
+function stopPersonnelTracking() {
+  if (personnelWatchId) {
+    navigator.geolocation.clearWatch(personnelWatchId);
+    personnelWatchId = null;
+  }
+  fetch("/api/personnel/update", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: personnelId, lat: 0, lon: 0, is_duty: false })
+  });
+}
+
 // ---------- NAVIGATION ----------
 document.querySelectorAll('.nav-item').forEach(btn => {
   btn.addEventListener('click', (e) => {
@@ -315,7 +440,18 @@ async function requestRoute(latlng, isUpdate) {
     // Dashed grey bits: from the tap to the street, and from the street end to the building
     L.polyline([[latlng.lat, latlng.lng], data.start_snap], { color: "#4A5866", weight: 3, dashArray: "4 6" }).addTo(routeLayer);
     const last = data.path[data.path.length - 1];
-    L.polyline([last, [data.zone.lat, data.zone.lon]], { color: "#4A5866", weight: 3, dashArray: "4 6" }).addTo(routeLayer);
+    // L.polyline([last, [data.zone.lat, data.zone.lon]], { color: "#4A5866", weight: 3, dashArray: "4 6" }).addTo(routeLayer);
+
+    // check if personnel are near
+    let personnelWarning = "";
+    if (mainMap && personnelMap) {
+      const routeBounds = line.getBounds().pad(0.1);
+      personnelMap.eachLayer((marker) => {
+        if (routeBounds.contains(marker.getLatLng())) {
+          personnelWarning = "a response vehicle is near your route. the road may not be passable for vehicles";
+        }
+      });
+    }
 
     // Did the route change because of an update? Tell the resident.
     const key = `${data.zone.id}|${data.distance_m}`;
@@ -329,7 +465,7 @@ async function requestRoute(latlng, isUpdate) {
       "ok",
       `Go to ${data.zone.name}`,
       `${data.distance_m} m walk, about ${data.walk_minutes} min. ${zoneStatusText(data.zone)}.`,
-      note
+      note + (personnelWarning ? "\n" + personnelWarning : "")
     );
 
     // Zoom to fit the route only when the resident taps (not during background updates,
@@ -346,6 +482,59 @@ async function requestRoute(latlng, isUpdate) {
     setPanel("error", "Cannot reach the server", "Check your Wi-Fi connection. We will keep trying.");
   }
 }
+
+async function requestPersonnelRoute(latlng, destLat, destLng) {
+  if (!mainMap) return;
+  routeLayer.clearLayers();
+  updateStartMarker(latlng);
+  
+  setPanel("idle", "Finding route to fire...", "Calculating path...");
+  
+  try {
+    const url = `/api/route-to-coord?lat=${latlng.lat}&lon=${latlng.lng}&dest_lat=${destLat}&dest_lon=${destLng}`;
+    const res = await fetch(url, { cache: "no-store" });
+    const data = await res.json();
+    
+    if (!data.ok) {
+      setPanel("error", "No route found", data.message || "Something went wrong.");
+      return;
+    }
+
+    const line = L.polyline(data.path, { color: "#C4161C", weight: 6, opacity: 0.9 }).addTo(routeLayer);
+    L.polyline([[latlng.lat, latlng.lng], data.start_snap], { color: "#4A5866", weight: 3, dashArray: "4 6" }).addTo(routeLayer);
+
+    setPanel("ok", "Route to Fire", `${data.distance_m} m drive, about ${data.walk_minutes} min.`, "");
+    
+    mainMap.fitBounds(line.getBounds().extend([latlng.lat, latlng.lng]), {
+      paddingTopLeft: [20, 80],
+      paddingBottomRight: [20, 190],
+      maxZoom: 18,
+    });
+  } catch (err) {
+    setPanel("error", "cannot reach server", "check internet");
+  }
+}
+
+window.routeToFire = (lat, lng) => {
+  getCurrentLocation((coords) => {
+    document.getElementById('view-personnel').classList.remove('active');
+    document.getElementById('view-map').classList.add('active');
+    document.getElementById('map-top-bar').style.display = "flex";
+    document.getElementById('btn-back-home').style.display = "none";
+    document.getElementById('btn-back-personnel').style.display = "flex";
+    
+    setTimeout(() => mainMap.invalidateSize(), 50);
+    requestPersonnelRoute(coords, lat, lng);
+  });
+};
+
+$("btn-back-personnel").addEventListener("click", () => {
+  document.getElementById('view-map').classList.remove('active');
+  document.getElementById('view-personnel').classList.add('active');
+  document.getElementById('map-top-bar').style.display = "none";
+  document.getElementById('btn-back-personnel').style.display = "none";
+  document.getElementById('btn-back-home').style.display = "flex";
+});
 
 $("clear-btn").addEventListener("click", () => {
   requestCounter++;                 // ignore any answer still on its way
@@ -374,6 +563,9 @@ async function poll() {
       if (s.hazard_zones) renderHazardZones(s.hazard_zones);
       if (s.live_hazards) renderLiveHazards(s.live_hazards);
       if (s.haz_bldgs) renderHazBldgs(s.haz_bldgs);
+      if (s.personnel) renderPersonnel(s.personnel);
+      if (s.live_hazards) checkFireProximity(s.live_hazards);
+      if (s.live_hazards) renderPersonnelFires(s.live_hazards);
       
       if (!firstLoad && lastClick && !isMapViewOnly) requestRoute(lastClick, true);
     }
@@ -535,6 +727,38 @@ function renderHazardZones(hazards) {
   });
 }
 
+function renderPersonnelFires(hazards) {
+  const list = $("personnel-fires-list");
+  if (!list) return;
+  
+  const activeFires = hazards.filter(h => h.type === "fire" && h.status === "active");
+  
+  if (activeFires.length === 0) {
+    list.innerHTML = '<p class="meta">No active fires found.</p>';
+    return;
+  }
+  
+  list.innerHTML = activeFires.map(f => `
+    <div style="background: #fff; border: 2px solid var(--app-dark); border-radius: 8px; padding: 12px; display: flex; justify-content: space-between; align-items: center;">
+      <div>
+        <b style="font-size: 14px; display: block; margin-bottom: 4px;">Fire #${f.id}</b>
+        <p style="margin: 0; font-size: 13px; color: var(--ink-2);">${esc(f.description.substring(0, 40))}...</p>
+      </div>
+      <button class="btn-primary" style="min-height: 36px; padding: 0 12px; font-size: 14px; background: var(--app-accent);" onclick="routeToFire(${f.lat}, ${f.lon})">Route</button>
+    </div>
+  `).join('');
+}
+
+function renderPersonnel(persons) {
+  if (!personnelMap) return;
+  personnelMap.clearLayers();
+  
+  persons.forEach(p => {
+    const icon = L.icon({ iconUrl: "/static/assets/fire-truck.png", iconSize: [32, 32], iconAnchor: [16, 16] });
+    L.marker([p.lat, p.lon], { icon }).addTo(personnelMap);
+  });
+}
+
 function renderLiveHazards(hazards) {
   if (!liveHazardLayer) return;
   liveHazardLayer.clearLayers();
@@ -581,6 +805,7 @@ function initMaps() {
   liveHazardLayer = L.layerGroup().addTo(mainMap);
   pastFireLayer = L.layerGroup().addTo(mainMap);
   hazBldgLayer = L.layerGroup().addTo(mainMap);
+  personnelMap = L.layerGroup().addTo(mainMap);
 
   mainMap.on("click", (e) => {
     if (isMapViewOnly) return;
@@ -614,6 +839,15 @@ function initMaps() {
   });
   $("toggle-hazbldgs").addEventListener("change", (e) => {
     if (e.target.checked) mainMap.addLayer(hazBldgLayer); else mainMap.removeLayer(hazBldgLayer);
+  });
+
+  getCurrentLocation((coords) => {
+    userGpsCoords = coords;
+    if (lastVersion !== null) {
+      fetch("/api/state", { cache: "no-store" })
+        .then(res => res.json())
+        .then(s => checkFireProximity(s.live_hazards || []));
+    }
   });
 }
 

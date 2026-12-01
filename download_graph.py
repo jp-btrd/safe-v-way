@@ -16,7 +16,7 @@ import networkx as nx
 
 # ---------- SETTINGS ----------
 CENTER_LAT, CENTER_LON = 14.684443, 120.990409   # (lat, lon)
-RADIUS_M = 500                                   # meters
+RADIUS_M = 1000                                   # meters
 
 OUTPUT_DIR = "data"
 GRAPH_PATH = os.path.join(OUTPUT_DIR, "gen_t_deleon_walk.graphml")

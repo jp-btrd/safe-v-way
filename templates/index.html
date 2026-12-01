@@ -25,12 +25,47 @@
     </span>
   </header>
 
-  <!-- MAIN VIEW -->
-  <main id="view-home" class="view active">
+  <!-- LANDING VIEW -->
+  <main id="view-landing" class="view active">
+    <div class="main-content-wrapper" style="display: flex; flex-direction: column; justify-content: center; height: 100%;">
+      <div class="main-card">
+        <h1>Safe V-Way</h1>
+        <p>Welcome to the Gen. T. De Leon Evacuation System</p>
+        <button onclick="selectRole('resident')" class="btn-primary lg" style="margin-bottom: 16px;">Continue as Resident</button>
+        <button onclick="selectRole('personnel')" class="btn-primary lg" style="background: var(--blue);">Continue as On-Site Personnel</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- ON-SITE PERSONNEL VIEW -->
+  <main id="view-personnel" class="view">
     <div class="main-content-wrapper">
       <div class="main-card">
-        <h1>Are you safe?</h1>
-        <p>If you need to evacuate, this will guide you to the nearest evacuation center with available space.</p>
+        <h1>On-Site Personnel</h1>
+        <p>toggle status below \n when On-Duty, your location is sent to residents to warn them of vehicle access</p>
+        
+        <div style="display: flex; gap: 10px; margin-top: 20px;">
+          <button id="btn-duty-on" class="btn-primary" style="flex: 1; background: var(--green);">On Duty</button>
+          <button id="btn-duty-off" class="btn-primary" style="flex: 1; background: var(--red);">Off Duty</button>
+        </div>
+        <p id="personnel-status" style="margin-top: 16px; font-weight: bold;">Current Status: Off Duty</p>
+        
+        <div style="margin-top: 24px; text-align: left;">
+          <h3 style="margin-bottom: 12px; font: 700 20px var(--head);">Active Fires</h3>
+          <div id="personnel-fires-list" style="display: flex; flex-direction: column; gap: 10px;">
+            <p class="meta">no active fires found</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- MAIN VIEW -->
+  <main id="view-home" class="view">
+    <div class="main-content-wrapper">
+      <div id="main-safety-card" class="main-card">
+        <h1 id="safety-title">Are you safe?</h1>
+        <p id="safety-desc">If you need to evacuate, this will guide you to the nearest evacuation center with available space.</p>
         <button id="btn-evacuate" class="btn-primary lg">Evacuate Now</button>
       </div>
 
@@ -46,6 +81,9 @@
   <!-- MAP VIEW -->
   <main id="view-map" class="view">
     <div id="map-top-bar">
+      <button id="btn-back-personnel" class="icon-btn" style="display: none;">
+        <img src="/static/assets/back.png" alt="Back" style="width: 24px; height: 24px;">
+      </button>
       <button id="btn-back-home" class="icon-btn">
         <img src="/static/assets/back.png" alt="Back" style="width: 24px; height: 24px;">  
       </button>
@@ -112,7 +150,7 @@
 
   <!-- botnav -->
   <nav id="bottom-nav">
-    <button class="nav-item active" data-target="view-home">
+    <button class="nav-item" data-target="view-home" style="display: none;" id="nav-home-btn">
       <img src="/static/assets/home.png" alt="home">
       <span>Home</span>
     </button>
