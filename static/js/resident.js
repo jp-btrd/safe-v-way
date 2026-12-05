@@ -217,13 +217,15 @@ let isInDangerZone = false;
 function checkFireProximity(liveHazards) {
   if (!userGpsCoords) return;
   
-  const FIRE_DANGER_RADIUS = 150;
   let inDanger = false;
   
   liveHazards.forEach(h => {
     if (h.type === "fire" && h.status === "active") {
       const dist = getDistanceInMeters(userGpsCoords.lat, userGpsCoords.lng, h.lat, h.lon);
-      if (dist <= FIRE_DANGER_RADIUS) {
+      
+      const dangerRadius = h.radius ? h.radius : 150;
+      
+      if (dist <= dangerRadius) {
         inDanger = true;
       }
     }
@@ -483,12 +485,18 @@ async function requestRoute(latlng, isUpdate) {
   }
 }
 
-async function requestPersonnelRoute(latlng, destLat, destLng) {
+let activeFireData = null;
+let lastPersonnelStart = null;
+let currentApproachIndex = 0;
+const APPROACH_DIRECTIONS = ["North", "East", "South", "West"];
+
+async function requestPersonnelRoute(latlng, destLat, destLng, isReroute = false, directionName = "") {
   if (!mainMap) return;
   routeLayer.clearLayers();
   updateStartMarker(latlng);
+  lastPersonnelStart = latlng;
   
-  setPanel("idle", "Finding route to fire...", "Calculating path...");
+  setPanel("idle", "finding route...", "calculating path...");
   
   try {
     const url = `/api/route-to-coord?lat=${latlng.lat}&lon=${latlng.lng}&dest_lat=${destLat}&dest_lon=${destLng}`;
@@ -496,15 +504,44 @@ async function requestPersonnelRoute(latlng, destLat, destLng) {
     const data = await res.json();
     
     if (!data.ok) {
-      setPanel("error", "No route found", data.message || "Something went wrong.");
+      setPanel("error", "no route found", data.message || "something went wrong");
       return;
     }
 
     const line = L.polyline(data.path, { color: "#C4161C", weight: 6, opacity: 0.9 }).addTo(routeLayer);
     L.polyline([[latlng.lat, latlng.lng], data.start_snap], { color: "#4A5866", weight: 3, dashArray: "4 6" }).addTo(routeLayer);
 
-    setPanel("ok", "Route to Fire", `${data.distance_m} m drive, about ${data.walk_minutes} min.`, "");
+    let detail = `${data.distance_m} m drive, about ${data.walk_minutes} min`;
+    let note = "";
     
+    if (isReroute) {
+       note = `Approaching from the ${directionName} side.`;
+    }
+
+    setPanel("ok", "Route to Fire", detail, note);
+    
+    const existingControls = document.getElementById("dynamic-reroute-controls");
+    if (existingControls) existingControls.remove();
+
+    if (activeFireData) {
+      const btnContainer = document.createElement("div");
+      btnContainer.id = "dynamic-reroute-controls";
+      btnContainer.style.marginTop = "12px";
+      
+      const nextDir = APPROACH_DIRECTIONS[(currentApproachIndex + 1) % 4];
+      
+      const rerouteBtn = document.createElement("button");
+      rerouteBtn.className = "primary";
+      rerouteBtn.style.width = "100%";
+      rerouteBtn.style.background = "#F4B000";
+      rerouteBtn.style.color = "#1f1f1f";
+      rerouteBtn.innerHTML = `↻ Reroute to ${nextDir} Side`;
+      rerouteBtn.onclick = () => cycleApproach();
+      
+      btnContainer.appendChild(rerouteBtn);
+      $("panel").appendChild(btnContainer);
+    }
+
     mainMap.fitBounds(line.getBounds().extend([latlng.lat, latlng.lng]), {
       paddingTopLeft: [20, 80],
       paddingBottomRight: [20, 190],
@@ -515,7 +552,15 @@ async function requestPersonnelRoute(latlng, destLat, destLng) {
   }
 }
 
-window.routeToFire = (lat, lng) => {
+window.routeToFire = (id, lat, lng) => {
+  if (lat === undefined || lng === undefined || lat === null || lng === null) {
+    alert("Error: Invalid fire coordinates.");
+    return;
+  }
+  
+  activeFireData = { id, lat: Number(lat), lng: Number(lng) };
+  currentApproachIndex = 0;
+  
   getCurrentLocation((coords) => {
     document.getElementById('view-personnel').classList.remove('active');
     document.getElementById('view-map').classList.add('active');
@@ -524,8 +569,28 @@ window.routeToFire = (lat, lng) => {
     document.getElementById('btn-back-personnel').style.display = "flex";
     
     setTimeout(() => mainMap.invalidateSize(), 50);
-    requestPersonnelRoute(coords, lat, lng);
+    
+    requestPersonnelRoute(coords, activeFireData.lat, activeFireData.lng, false);
   });
+};
+
+window.cycleApproach = () => {
+  if (!activeFireData || !lastPersonnelStart) return;
+  
+  currentApproachIndex = (currentApproachIndex + 1) % 4;
+  const direction = APPROACH_DIRECTIONS[currentApproachIndex];
+
+  const F = activeFireData;
+  const offset = 0.0006;
+  let destLat = F.lat;
+  let destLng = F.lng;
+
+  if (direction === "North") destLat += offset;
+  else if (direction === "East") destLng += offset;
+  else if (direction === "South") destLat -= offset;
+  else if (direction === "West") destLng -= offset;
+  
+  requestPersonnelRoute(lastPersonnelStart, destLat, destLng, true, direction);
 };
 
 $("btn-back-personnel").addEventListener("click", () => {
@@ -537,11 +602,16 @@ $("btn-back-personnel").addEventListener("click", () => {
 });
 
 $("clear-btn").addEventListener("click", () => {
-  requestCounter++;                 // ignore any answer still on its way
+  requestCounter++;
   lastClick = null;
   lastRouteKey = null;
   if (routeLayer) routeLayer.clearLayers();
   if (startMarker) mainMap.removeLayer(startMarker);
+  
+  const existingControls = document.getElementById("dynamic-reroute-controls");
+  if (existingControls) existingControls.remove();
+  activeFireData = null;
+  
   setPanel("idle", "Tap the map where you are", "We will show the shortest walking route to the nearest safe zone that still has space.");
 });
 
@@ -716,14 +786,24 @@ function renderHazardZones(hazards) {
     if (z.level === "Moderate") color = "#F4B000"; 
     if (z.level === "High") color = "#C4161C";
 
-    L.circle([z.lat, z.lon], {
-      radius: z.radius,
-      color: color,
-      fillColor: color,
-      fillOpacity: 0.25,
-      weight: 2,
-      dashArray: "4 4"
-    }).bindPopup(`<b>${esc(z.name)}</b><br>Hazard Level: <b style="color:${color}">${z.level}</b>`).addTo(hazardLayer);
+    if (z.polygon) {
+       L.polygon(z.polygon, {
+        color: color,
+        fillColor: color,
+        fillOpacity: 0.25,
+        weight: 2,
+        dashArray: "4 4"
+      }).bindPopup(`<b>${esc(z.name)}</b><br>Hazard Level: <b style="color:${color}">${z.level}</b>`).addTo(hazardLayer);
+    } else {
+       L.circle([z.lat, z.lon], {
+        radius: z.radius,
+        color: color,
+        fillColor: color,
+        fillOpacity: 0.25,
+        weight: 2,
+        dashArray: "4 4"
+      }).bindPopup(`<b>${esc(z.name)}</b><br>Hazard Level: <b style="color:${color}">${z.level}</b>`).addTo(hazardLayer);
+    }
   });
 }
 
@@ -744,7 +824,7 @@ function renderPersonnelFires(hazards) {
         <b style="font-size: 14px; display: block; margin-bottom: 4px;">Fire #${f.id}</b>
         <p style="margin: 0; font-size: 13px; color: var(--ink-2);">${esc(f.description.substring(0, 40))}...</p>
       </div>
-      <button class="btn-primary" style="min-height: 36px; padding: 0 12px; font-size: 14px; background: var(--app-accent);" onclick="routeToFire(${f.lat}, ${f.lon})">Route</button>
+      <button class="btn-primary" style="min-height: 36px; padding: 0 12px; font-size: 14px; background: var(--app-accent);" onclick="routeToFire(${f.id}, ${Number(f.lat)}, ${Number(f.lon)})">Route</button>
     </div>
   `).join('');
 }
@@ -765,10 +845,21 @@ function renderLiveHazards(hazards) {
   pastFireLayer.clearLayers();
   
   hazards.forEach(h => {
-    if (h.status === "active" || h.status === "pending") {
+        if (h.status === "active" || h.status === "pending") {
       let iconUrl = h.type === "fire" ? "/static/assets/fire.png" : "/static/assets/obstruction.png";
       let icon = L.icon({ iconUrl: iconUrl, iconSize: [32, 32], iconAnchor: [16, 16] });
       
+      if (h.type === "fire" && h.radius) {
+        L.circle([h.lat, h.lon], {
+          radius: h.radius,
+          color: "#C4161C",
+          fillColor: "#C4161C",
+          fillOpacity: 0.15,
+          weight: 1.5,
+          dashArray: "4 4"
+        }).addTo(liveHazardLayer);
+      }
+
       L.marker([h.lat, h.lon], { icon })
         .bindPopup(`<b>${esc(h.type ? h.type.toUpperCase() : "HAZARD")}</b><br>${esc(h.description)}`)
         .addTo(liveHazardLayer);
@@ -785,8 +876,17 @@ function renderHazBldgs(bldgs) {
   if (!hazBldgLayer) return;
   hazBldgLayer.clearLayers();
   bldgs.forEach(b => {
-    L.marker([b.lat, b.lon], { icon: L.icon({ iconUrl: "/static/assets/hazardbldg.png", iconSize: [28, 28], iconAnchor: [14, 14] }) })
-      .addTo(hazBldgLayer);
+    if (b.polygon) {
+      L.polygon(b.polygon, {
+        color: "#F4B000",
+        fillColor: "#F4B000",
+        fillOpacity: 0.4,
+        weight: 2
+      }).bindPopup("Marked Hazardous Building").addTo(hazBldgLayer);
+    } else {
+      L.marker([b.lat, b.lon], { icon: L.icon({ iconUrl: "/static/assets/hazardbldg.png", iconSize: [28, 28], iconAnchor: [14, 14] }) })
+        .addTo(hazBldgLayer);
+    }
   });
 }
 

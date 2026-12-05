@@ -10,6 +10,9 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;700&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="/static/css/style.css">
+
+  <!-- for drawing on map -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" />
 </head>
 <body class="admin">
 
@@ -66,18 +69,75 @@
     <h2>Hazardous Buildings</h2>
     <div id="hazbldg-list"></div>
 
-    <div id="hazard-sidebar" class="hazard-sidebar" hidden>
-      <div class="sidebar-header">
-        <h3 id="sidebar-title">New Hazard Zone</h3>
-        <button id="sidebar-close" class="danger" style="min-height: 40px; padding: 0 10px;">X</button>
+    <h2>Past Incidents &amp; Rejected Reports</h2>
+    <div id="reviewed"></div>
+  </main>
+
+  <!-- fullscreen map used "Verify & block street" -->
+  <div id="block-modal" class="modal-overlay" hidden>
+    <div class="modal-content" style="max-width: 800px; height: 80vh; display: flex; flex-direction: column;">
+      <div class="modal-header" style="display: flex; flex-direction: column; align-items: stretch; gap: 8px;">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <b>Verify &amp; Block Street</b>
+          <button id="block-cancel" class="danger" style="min-height: 40px; padding: 0 10px;">Cancel</button>
+        </div>
+        <p id="block-desc" class="meta" style="margin: 0;"></p>
+        <img id="block-photo" class="block-photo" alt="" hidden style="max-height: 80px; align-self: flex-start; border-radius: 4px;">
       </div>
-      <p class="meta" style="margin-bottom: 12px;">Click anywhere on the map to place the center point.</p>
-      <form id="zone-form">
+      <div id="block-map" style="flex: 1; border-radius: 0 0 8px 8px;"></div>
+      <div style="padding-top: 12px; display: flex; justify-content: space-between; align-items: center;">
+        <p id="block-info" class="meta" style="margin: 0; font-weight: bold;"></p>
+        <button id="block-confirm" type="button" class="primary" disabled>Confirm &amp; Block Street</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- fire verification map -->
+  <div id="verify-fire-modal" class="modal-overlay" hidden>
+    <div class="modal-content" style="max-width: 800px; height: 80vh; display: flex; flex-direction: column;">
+      <div class="modal-header">
+        <b>Verify Fire Location</b>
+        <button id="verify-fire-cancel" class="danger" style="min-height: 40px;">Cancel</button>
+      </div>
+      <div id="verify-fire-map" style="flex: 1; border-radius: 0 0 8px 8px;"></div>
+      <div style="padding-top: 12px; display: flex; justify-content: space-between; align-items: flex-end;">
+        <div>
+          <p class="meta" style="margin: 0 0 4px 0;">Tap the map to adjust the exact location.</p>
+          <label style="display: flex; align-items: center; gap: 8px; font-weight: 700;">
+            Danger Radius (m): 
+            <input type="number" id="verify-fire-radius" value="50" min="10" max="500" style="width: 80px; padding: 4px; border: 2px solid var(--ink); border-radius: 4px;">
+          </label>
+        </div>
+        <button id="verify-fire-confirm" class="primary">Confirm &amp; Verify</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- fullscreen map for drawing zones -->
+  <div id="draw-zone-modal" class="modal-overlay" hidden>
+    <div class="modal-content" style="max-width: 800px; height: 80vh; display: flex; flex-direction: column;">
+      <div class="modal-header">
+        <b id="draw-map-title">Draw Hazard Zone</b>
+        <button id="draw-map-cancel" class="danger" style="min-height: 40px;">Cancel</button>
+      </div>
+      <div id="draw-map" style="flex: 1; border-radius: 0 0 8px 8px;"></div>
+    </div>
+  </div>
+
+  <!-- live editor sidebar -->
+  <div id="hazard-sidebar" class="hazard-sidebar" hidden>
+    <div class="sidebar-header">
+      <h3 id="sidebar-title">New Hazard Zone</h3>
+      <button id="sidebar-close" class="danger" style="min-height: 40px; padding: 0 10px;">X</button>
+    </div>
+    <p class="meta" style="margin-bottom: 12px;">shape drawn, fill out the details below to save</p>
+    
+    <p id="sidebar-hint" class="meta" style="margin-bottom: 12px;">Click the map to draw a shape</p>
+    
+    <form id="zone-form">
+      <div id="zone-fields">
         <label>Zone Name</label>
-        <input type="text" id="z-name" required>
-        
-        <label>Radius (meters)</label>
-        <input type="number" id="z-radius" value="100" min="20" max="500" required>
+        <input type="text" id="z-name">
         
         <label>Building Density Level</label>
         <select id="z-density">
@@ -99,65 +159,24 @@
           <option value="Moderate">Moderate</option>
           <option value="Low">Low</option>
         </select>
-
-        <input type="hidden" id="edit-zone-id" value="">
-
-        <div class="btn-row" style="margin-top: 20px;">
-          <button type="submit" class="primary">Save Zone</button>
-          <button type="button" id="z-cancel" class="secondary">Cancel</button>
-        </div>
-      </form>
-    </div>
-
-    <h2>Past Incidents & Rejected Reports</h2>
-    <div id="reviewed"></div>
-  </main>
-
-  <div id="block-modal" class="modal-overlay" hidden>
-    <div class="modal-content" style="max-width: 800px; height: 80vh; display: flex; flex-direction: column;">
-      <div class="modal-header" style="display: flex; flex-direction: column; align-items: stretch; gap: 8px;">
-        <div style="display: flex; justify-content: space-between; align-items: center;">
-          <b>Verify & Block Street</b>
-          <button id="block-cancel" class="danger" style="min-height: 40px; padding: 0 10px;">Cancel</button>
-        </div>
-        <p id="block-desc" class="meta" style="margin: 0;"></p>
-        <img id="block-photo" class="block-photo" alt="" hidden style="max-height: 80px; align-self: flex-start; border-radius: 4px;">
       </div>
-      <div id="block-map" style="flex: 1; border-radius: 0 0 8px 8px;"></div>
-      <div style="padding-top: 12px; display: flex; justify-content: space-between; align-items: center;">
-        <p id="block-info" class="meta" style="margin: 0; font-weight: bold;"></p>
-        <button id="block-confirm" type="button" class="primary" disabled>Confirm &amp; Block Street</button>
-      </div>
-    </div>
-  </div>
 
-  <div id="draw-zone-modal" class="modal-overlay" hidden>
-    <div class="modal-content" style="max-width: 800px; height: 80vh; display: flex; flex-direction: column;">
-      <div class="modal-header">
-        <b id="draw-map-title">Draw Hazard Zone</b>
-        <button id="draw-map-cancel" class="danger" style="min-height: 40px;">Cancel</button>
+      <div id="bldg-fields" style="display: none;">
+        <label>Building Name / Type</label>
+        <input type="text" id="z-bldg-name" placeholder="Factory, Warehouse">
       </div>
-      <div id="draw-map" style="flex: 1; border-radius: 0 0 8px 8px;"></div>
-    </div>
-  </div>
 
-  <div id="verify-fire-modal" class="modal-overlay" hidden>
-    <div class="modal-content" style="max-width: 800px; height: 80vh; display: flex; flex-direction: column;">
-      <div class="modal-header">
-        <b>Verify Fire Location</b>
-        <button id="verify-fire-cancel" class="danger" style="min-height: 40px;">Cancel</button>
+      <div class="btn-row" style="margin-top: 20px;">
+        <button type="submit" id="zone-save-btn" class="primary" disabled>Save</button>
+        <button type="button" id="z-cancel" class="secondary">Cancel</button>
       </div>
-      <div id="verify-fire-map" style="flex: 1; border-radius: 0 0 8px 8px;"></div>
-      <div style="padding-top: 12px; display: flex; justify-content: space-between; align-items: center;">
-        <p class="meta" style="margin: 0;">tapf the map to adjust the exact location of the fire</p>
-        <button id="verify-fire-confirm" class="primary">Confirm &amp; Verify Fire</button>
-      </div>
-    </div>
+    </form>
   </div>
 
   <div id="toast" hidden></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
   <script src="/static/js/admin.js" defer></script>
 </body>
 </html>

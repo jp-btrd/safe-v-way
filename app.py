@@ -24,6 +24,7 @@ from functools import wraps
 from calculate_density import get_building_density
 
 import networkx as nx
+from shapely.geometry import Polygon, Point
 import osmnx as ox
 from flask import Flask, jsonify, render_template, request, send_from_directory, session
 
@@ -539,17 +540,38 @@ def sync_counts_to_zones():
     for z in hazard_zones:
         z["fire_count"] = 0
         z["hazbldg_count"] = 0
-        
+
     for r in reports:
         if r.get("status") in ("active", "resolved") and r.get("type") == "fire":
+            fire_pt = Point(r["lon"], r["lat"])
             for z in hazard_zones:
-                if haversine_m(r["lat"], r["lon"], z["lat"], z["lon"]) <= z["radius"]:
+                if "polygon" in z:
+                    zone_poly = Polygon([(p[1], p[0]) for p in z["polygon"]])
+                    if zone_poly.contains(fire_pt):
+                        z["fire_count"] += 1
+                elif haversine_m(r["lat"], r["lon"], z["lat"], z["lon"]) <= z.get("radius", 100):
                     z["fire_count"] += 1
                     
     for b in haz_bldgs:
-        for z in hazard_zones:
-            if haversine_m(b["lat"], b["lon"], z["lat"], z["lon"]) <= z["radius"]:
-                z["hazbldg_count"] += 1
+        if "polygon" in b:
+            bldg_poly = Polygon([(p[1], p[0]) for p in b["polygon"]])
+            bldg_pt = bldg_poly.centroid
+            for z in hazard_zones:
+                if "polygon" in z:
+                    zone_poly = Polygon([(p[1], p[0]) for p in z["polygon"]])
+                    if zone_poly.contains(bldg_pt):
+                        z["hazbldg_count"] += 1
+                elif haversine_m(bldg_pt.y, bldg_pt.x, z["lat"], z["lon"]) <= z.get("radius", 100):
+                    z["hazbldg_count"] += 1
+        else:
+            bldg_pt = Point(b["lon"], b["lat"])
+            for z in hazard_zones:
+                if "polygon" in z:
+                    zone_poly = Polygon([(p[1], p[0]) for p in z["polygon"]])
+                    if zone_poly.contains(bldg_pt):
+                        z["hazbldg_count"] += 1
+                elif haversine_m(b["lat"], b["lon"], z["lat"], z["lon"]) <= z.get("radius", 100):
+                    z["hazbldg_count"] += 1
                     
     for z in hazard_zones:
         level, score = calculate_hazard_level(z)
@@ -645,6 +667,8 @@ def admin_verify_fire(report_id):
                 if "lat" in data and "lon" in data:
                     r["lat"] = round(float(data["lat"]), 6)
                     r["lon"] = round(float(data["lon"]), 6)
+                if "radius" in data:
+                    r["radius"] = int(data["radius"])
                 save_json(REPORTS_PATH, reports)
                 bump_version()
                 return jsonify(ok=True, report=r)
@@ -719,9 +743,7 @@ def admin_zone_full(zone_id):
 def admin_add_hazard():
     data = request.get_json(silent=True) or {}
     try:
-        lat = float(data["lat"])
-        lon = float(data["lon"])
-        radius = float(data["radius"])
+        polygon = data["polygon"]
         name = str(data["name"])
         materials = str(data["materials"])
         accessibility = str(data["accessibility"])
@@ -732,9 +754,7 @@ def admin_add_hazard():
     new_zone = {
         "id": max((z["id"] for z in hazard_zones), default=0) + 1,
         "name": name,
-        "lat": round(lat, 6),
-        "lon": round(lon, 6),
-        "radius": int(radius),
+        "polygon": polygon,
         "materials": materials,
         "accessibility": accessibility,
         "density": density,
@@ -759,14 +779,12 @@ def admin_edit_hazard(zone_id):
         for z in hazard_zones:
             if z["id"] == zone_id:
                 z["name"] = str(data.get("name", z["name"]))
-                z["radius"] = int(data.get("radius", z["radius"]))
                 z["materials"] = str(data.get("materials", z["materials"]))
                 z["accessibility"] = str(data.get("accessibility", z["accessibility"]))
                 z["density"] = str(data.get("density", z["density"]))
                 
-                if "lat" in data and "lon" in data:
-                    z["lat"] = float(data["lat"])
-                    z["lon"] = float(data["lon"])
+                if "polygon" in data:
+                    z["polygon"] = data["polygon"]
 
                 sync_counts_to_zones()
                 bump_version()
@@ -787,15 +805,15 @@ def admin_delete_hazard(zone_id):
 def admin_add_hazbldg():
     data = request.get_json(silent=True) or {}
     try:
-        lat = float(data["lat"])
-        lon = float(data["lon"])
+        polygon = data["polygon"]
+        name = str(data.get("name", "Unnamed Building"))
     except (KeyError, ValueError, TypeError):
-        return jsonify(ok=False, message="missing coordinates"), 400
+        return jsonify(ok=False, message="missing polygon or name"), 400
 
     new_bldg = {
         "id": max((b["id"] for b in haz_bldgs), default=0) + 1,
-        "lat": round(lat, 6),
-        "lon": round(lon, 6)
+        "name": name,
+        "polygon": polygon
     }
     
     with lock:

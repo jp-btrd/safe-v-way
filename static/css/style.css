@@ -676,6 +676,10 @@ body.resident-app #panel {
   width: auto !important;
 }
 
+body.resident-app #panel > div {
+  grid-column: 1 / -1;
+}
+
 @media (min-width: 720px) {
   body.resident-app #panel {
     left: 12px !important;
@@ -961,8 +965,6 @@ body.admin #login-form button[type="submit"] {
   right: 0;
   bottom: 0;
   width: 320px;
-  display: flex;
-  flex-direction: column;
   background: #fff;
   border-left: 2px solid var(--ink);
   padding: 20px;

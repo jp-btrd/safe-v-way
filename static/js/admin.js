@@ -204,25 +204,6 @@ function renderReports(reports) {
   $("reviewed").innerHTML = past.length ? past.map(reportCard).join("") : '<p class="empty">Nothing reviewed yet.</p>';
 }
 
-function renderReports(reports) {
-  const pendingFires = reports.filter((r) => r.status === "pending" && r.type === "fire");
-  const pendingObs = reports.filter((r) => r.status === "pending" && r.type !== "fire");
-  const activeFires = reports.filter((r) => r.status === "active" && r.type === "fire");
-  const activeObs = reports.filter((r) => r.status === "active" && r.type !== "fire");
-  const past = reports.filter((r) => r.status === "resolved" || r.status === "rejected");
-  
-  if ($("pending-fire-count")) $("pending-fire-count").textContent = pendingFires.length;
-  if ($("pending-obs-count")) $("pending-obs-count").textContent = pendingObs.length;
-  
-  if ($("pending-fires")) $("pending-fires").innerHTML = pendingFires.length ? pendingFires.map(reportCard).join("") : '<p class="empty">No pending fires.</p>';
-  if ($("pending-obstructions")) $("pending-obstructions").innerHTML = pendingObs.length ? pendingObs.map(reportCard).join("") : '<p class="empty">No pending obstructions.</p>';
-  
-  if ($("active-fires")) $("active-fires").innerHTML = activeFires.length ? activeFires.map(reportCard).join("") : '<p class="empty">No active fires.</p>';
-  if ($("active-obstructions")) $("active-obstructions").innerHTML = activeObs.length ? activeObs.map(reportCard).join("") : '<p class="empty">No active obstructions.</p>';
-  
-  if ($("reviewed")) $("reviewed").innerHTML = past.length ? past.map(reportCard).join("") : '<p class="empty">Nothing reviewed yet.</p>';
-}
-
 document.querySelectorAll("#pending-fires, #pending-obstructions, #active-fires, #active-obstructions, #reviewed").forEach(container => {
   container.addEventListener("click", async (e) => {
     const b = e.target.closest("button");
@@ -348,56 +329,96 @@ function openBlockModal(reportId) {
 }
 
 // ----- Fire Verification Map -----
-let vfMap = null, vfLayers = null, vfReport = null, vfMarker = null;
+let vfMap = null, vfLayers = null, vfReportId = null, vfMarker = null;
 
 function openVerifyFireModal(reportId) {
-  vfReport = currentReports.find((r) => r.id === reportId);
-  if (!vfReport) return;
+  vfReportId = reportId;
+  const report = currentReports.find((r) => r.id === reportId);
+  if (!report) return;
   
   $("verify-fire-modal").hidden = false;
 
   if (!vfMap) {
     vfMap = L.map("verify-fire-map");
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
+      maxZoom: 19, attribution: "&copy; OpenStreetMap contributors",
     }).addTo(vfMap);
     vfLayers = L.layerGroup().addTo(vfMap);
     
     vfMap.on("click", (e) => {
-      if (vfMarker) vfMap.removeLayer(vfMarker);
-      vfMarker = L.marker(e.latlng).addTo(vfMap);
-      vfMarker.latlng = e.latlng;
+      if (vfMarker) {
+        vfMarker.setLatLng(e.latlng);
+        drawVerifyCircle();
+      }
     });
+    
+    $("verify-fire-radius").addEventListener("input", drawVerifyCircle);
   }
   
-  vfMap.setView([vfReport.lat, vfReport.lon], 18);
+  vfMap.setView([report.lat, report.lon], 18);
   setTimeout(() => vfMap.invalidateSize(), 50);
   
   vfLayers.clearLayers();
-  vfMarker = L.marker([vfReport.lat, vfReport.lon]).addTo(vfMap);
-  vfMarker.latlng = { lat: vfReport.lat, lng: vfReport.lon };
+  $("verify-fire-radius").value = report.radius || 50;
+  
+  vfMarker = L.marker([report.lat, report.lon]).addTo(vfMap);
+  
+  drawVerifyCircle();
+}
+
+function drawVerifyCircle() {
+  if (!vfMap || !vfMarker) return;
+  const latlng = vfMarker.getLatLng();
+  
+  if (window.vfCircle) vfMap.removeLayer(window.vfCircle);
+  
+  const radius = parseInt($("verify-fire-radius").value) || 50;
+  window.vfCircle = L.circle(latlng, {
+    radius: radius,
+    color: "#C4161C",
+    fillColor: "#C4161C",
+    fillOpacity: 0.2,
+    weight: 2
+  }).addTo(vfMap);
 }
 
 $("verify-fire-cancel").addEventListener("click", () => {
   $("verify-fire-modal").hidden = true;
 });
 
-$("verify-fire-confirm").addEventListener("click", async () => {
-  if (!vfMarker || !vfMarker.latlng) return;
-  const lat = vfMarker.latlng.lat;
-  const lon = vfMarker.latlng.lng;
+$("verify-fire-confirm").addEventListener("click", async (e) => {
+  e.preventDefault();
+  
+  if (!vfReportId) {
+    alert("error: no report selected");
+    return;
+  }
+  if (!vfMarker) {
+    alert("error: tap the map to place the fire pin");
+    return;
+  }
+  if (!vfMarker) {
+    alert("error: tap the map to place the fire pin");
+    return;
+  }
+  
+  const latlng = vfMarker.getLatLng();
+  const lat = latlng.lat;
+  const lon = latlng.lng;
+  const radius = parseInt($("verify-fire-radius").value) || 50;
   
   try {
-    const data = await api(`/api/admin/reports/${vfReport.id}/verify-fire`, "POST", { lat, lon });
+    const data = await api(`/api/admin/reports/${vfReportId}/verify-fire`, "POST", { lat, lon, radius });
     if (data.ok) {
       $("verify-fire-modal").hidden = true;
-      showToast("fire verified and marked active", false);
+      showToast("Fire verified and marked active", false);
       await refresh();
     } else {
-      alert(data.message);
+      alert(data.message || "server reject");
     }
   } catch (err) {
-    alert("Could not verify fire.");
+    console.error(err);
+    alert("cant verify");
   }
 });
 
@@ -461,6 +482,7 @@ let drawLayers = null;
 let pendingLatLng = null;
 let hazardMode = null; 
 let editingZoneId = null;
+let drawnItems = null;
 
 function renderHazardList(zones) {
   const list = $("hazard-list");
@@ -478,7 +500,7 @@ function renderHazardList(zones) {
     return `
       <div class="card">
         <h3><span style="display:inline-block;width:12px;height:12px;background:${color};border-radius:50%;margin-right:8px;"></span>${esc(z.name)}</h3>
-        <div class="meta">Level: <b>${z.level}</b> (Score: ${z.score}) | Radius: ${z.radius}m</div>
+        <div class="meta">Level: <b>${z.level}</b> (Score: ${z.score})</div>
         <div class="meta">Materials: ${z.materials} | Access: ${z.accessibility} | Density: ${z.density}</div>
         <div class="meta" style="margin-top:4px;">Historical Fires: ${z.fire_count} | Haz. Buildings: ${z.hazbldg_count}</div>
         <div class="btn-row" style="margin-top: 8px;">
@@ -500,8 +522,8 @@ function renderHazBldgList(bldgs) {
   
   list.innerHTML = bldgs.map(b => `
     <div class="card closed">
-      <h3>Hazardous Building #${b.id}</h3>
-      <div class="meta">${b.lat}, ${b.lon}</div>
+      <h3>${esc(b.name || "Hazardous Building")}</h3>
+      <div class="meta">${b.polygon ? "Custom Polygon" : (b.lat + ", " + b.lon)}</div>
       <div class="btn-row"><button class="danger" onclick="deleteHazBldg(${b.id})">Remove Building</button></div>
     </div>
   `).join('');
@@ -518,33 +540,39 @@ window.editZone = async (id) => {
     const z = s.hazard_zones.find(x => x.id === id);
     if (!z) return;
     
+    hazardMode = 'zone';
     editingZoneId = z.id;
-    pendingLatLng = { lat: z.lat, lng: z.lon };
+    pendingLatLng = { polygon: z.polygon };
     
     $("sidebar-title").textContent = "Edit Hazard Zone";
+    $("sidebar-hint").textContent = "adjust the details and click save";
+    $("zone-fields").style.display = "block";
+    $("bldg-fields").style.display = "none";
+    $("zone-save-btn").disabled = false;
+    
     $("z-name").value = z.name;
-    $("z-radius").value = z.radius;
     $("z-density").value = z.density;
     $("z-materials").value = z.materials;
     $("z-access").value = z.accessibility;
     
     $("draw-zone-modal").hidden = false;
-    
+    $("hazard-sidebar").hidden = false;
+
     setTimeout(() => {
       initDrawMap();
       drawMap.invalidateSize();
-      drawMap.setView([z.lat, z.lon], 17);
-      drawLayers.clearLayers();
-      L.circle([z.lat, z.lon], { radius: z.radius, color: "#0B5CAD", fillOpacity: 0.2 }).addTo(drawLayers);
-      L.marker([z.lat, z.lon]).addTo(drawLayers);
-      
-      $("hazard-sidebar").hidden = false;
-    }, 50);
+      drawnItems.clearLayers();
+
+      if (z.polygon && z.polygon.length > 0) {
+        drawMap.setView(z.polygon[0], 17);
+        L.polygon(z.polygon, { color: "#0B5CAD", fillOpacity: 0.2 }).addTo(drawnItems);
+      }
+    }, 100);
   });
 };
 
 window.deleteHazBldg = async (id) => {
-  if (!confirm("Remove this hazardous building marker?")) return;
+  if (!confirm("Remove this hazardous building?")) return;
   await api(`/api/admin/hazbldgs/${id}`, "DELETE");
   await refresh();
 };
@@ -557,26 +585,37 @@ function initDrawMap() {
   }).addTo(drawMap);
   drawLayers = L.layerGroup().addTo(drawMap);
 
-  drawMap.on("click", async (e) => {
-    if (hazardMode === 'bldg') {
-      const res = await api("/api/admin/hazbldgs", "POST", { lat: e.latlng.lat, lon: e.latlng.lng });
-      if (res.ok) {
-        showToast("Hazardous building marked.", false);
-        $("draw-zone-modal").hidden = true;
-        await refresh();
-      }
-      return;
-    }
+  drawnItems = new L.FeatureGroup();
+  drawMap.addLayer(drawnItems);
 
-    pendingLatLng = e.latlng;
-    drawLayers.clearLayers();
+  const drawControl = new L.Control.Draw({
+    position: 'bottomleft',
+    draw: {
+      polygon: {
+        allowIntersection: false,
+        drawError: { color: '#e1e100', message: '<strong>Error:</strong> you can\'t draw that!' },
+        shapeOptions: { color: '#0B5CAD' }
+      },
+      polyline: false,
+      circle: false,
+      marker: false,
+      circlemarker: false
+    },
+    edit: false
+  });
+  drawMap.addControl(drawControl);
+
+  drawMap.on(L.Draw.Event.CREATED, function (e) {
+    const layer = e.layer;
+    const latlngs = layer.getLatLngs()[0];
+    const polygonCoords = latlngs.map(ll => [ll.lat, ll.lng]);
     
-    const radius = parseInt($("z-radius").value) || 100;
-    L.circle(pendingLatLng, { radius: radius, color: "#0B5CAD", fillOpacity: 0.2 }).addTo(drawLayers);
-    L.marker(pendingLatLng).addTo(drawLayers);
-    
-    $("hazard-sidebar").hidden = false;
-    $("sidebar-title").textContent = editingZoneId ? "Edit Hazard Zone" : "New Hazard Zone";
+    drawnItems.clearLayers();
+    drawnItems.addLayer(layer);
+
+    pendingLatLng = { polygon: polygonCoords };
+    $("sidebar-hint").textContent = "shape done, fill out the details below";
+    $("zone-save-btn").disabled = false;
   });
 }
 
@@ -585,75 +624,97 @@ $("btn-add-zone").addEventListener("click", () => {
   pendingLatLng = null;
   editingZoneId = null;
   
-  // Reset form
   $("zone-form").reset();
-  $("edit-zone-id").value = "";
+  $("zone-fields").style.display = "block";
+  $("bldg-fields").style.display = "none";
+  $("sidebar-title").textContent = "New Hazard Zone";
+  $("sidebar-hint").textContent = "click the map to draw a shape";
+  $("zone-save-btn").disabled = true;
   
   $("draw-map-title").textContent = "Draw Hazard Zone";
   $("draw-zone-modal").hidden = false;
-  $("hazard-sidebar").hidden = true;
+  $("hazard-sidebar").hidden = false;
   
   setTimeout(() => {
     initDrawMap();
     drawMap.invalidateSize();
-    drawLayers.clearLayers();
-  }, 50);
+    drawnItems.clearLayers();
+  }, 100);
 });
 
 $("btn-add-hazbldg").addEventListener("click", () => {
   hazardMode = 'bldg';
+    pendingLatLng = null;
+  
+  $("zone-form").reset();
+  $("zone-fields").style.display = "none";
+  $("bldg-fields").style.display = "block";
+  $("sidebar-title").textContent = "New Hazardous Building";
+  $("sidebar-hint").textContent = "click the map to draw a shape";
+  $("zone-save-btn").disabled = true;
+  
+
   $("draw-map-title").textContent = "Mark Hazardous Building";
   $("draw-zone-modal").hidden = false;
+  $("hazard-sidebar").hidden = false;
   
-  setTimeout(() => {
+    setTimeout(() => {
     initDrawMap();
     drawMap.invalidateSize();
-    drawLayers.clearLayers();
-  }, 50);
+    drawnItems.clearLayers();
+  }, 100);
 });
 
 $("draw-map-cancel").addEventListener("click", () => {
   $("draw-zone-modal").hidden = true;
+  $("hazard-sidebar").hidden = true;
 });
 
 $("sidebar-close").addEventListener("click", () => {
   $("hazard-sidebar").hidden = true;
 });
 
-$("z-radius").addEventListener("input", (e) => {
-  if (!pendingLatLng || !drawLayers) return;
-  drawLayers.clearLayers();
-  const radius = parseInt(e.target.value) || 100;
-  L.circle(pendingLatLng, { radius: radius, color: "#0B5CAD", fillOpacity: 0.2 }).addTo(drawLayers);
-  L.marker(pendingLatLng).addTo(drawLayers);
+$("z-cancel").addEventListener("click", () => {
+  $("draw-zone-modal").hidden = true;
+  $("hazard-sidebar").hidden = true;
 });
 
 $("zone-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!pendingLatLng) return alert("click the map to set the center first");
+  if (!pendingLatLng || !pendingLatLng.polygon) return alert("click the map to set the center first");
 
-  const payload = {
-    lat: pendingLatLng.lat,
-    lon: pendingLatLng.lng,
-    name: $("z-name").value,
-    radius: $("z-radius").value,
-    density: $("z-density").value,
-    materials: $("z-materials").value,
-    accessibility: $("z-access").value
-  };
+  let payload, url, method;
+
+  if (hazardMode === 'bldg') {
+    const bname = $("z-bldg-name").value.trim() || "Unnamed Building";
+    payload = {
+      name: bname,
+      polygon: pendingLatLng.polygon
+    };
+    url = "/api/admin/hazbldgs";
+    method = "POST";
+  } else {
+    const zname = $("z-name").value.trim();
+    if (!zname) {
+      return alert("enter a Zone Name");
+    }
+    payload = {
+      polygon: pendingLatLng.polygon,
+      name: zname,
+      density: $("z-density").value,
+      materials: $("z-materials").value,
+      accessibility: $("z-access").value
+    };
+    url = editingZoneId ? `/api/admin/hazards/${editingZoneId}` : "/api/admin/hazards";
+    method = editingZoneId ? "PUT" : "POST";
+  }
 
   try {
-    let res;
-    if (editingZoneId) {
-      res = await api(`/api/admin/hazards/${editingZoneId}`, "PUT", payload);
-    } else {
-      res = await api("/api/admin/hazards", "POST", payload);
-    }
-
+    const res = await api(url, method, payload);
     if (res.ok) {
       $("draw-zone-modal").hidden = true;
       $("hazard-sidebar").hidden = true;
-      showToast(editingZoneId ? "zone updated" : "zone added", false);
+      showToast(hazardMode === 'bldg' ? "Building saved" : "Zone saved", false);
       await refresh();
     } else {
       alert(res.message);
@@ -661,8 +722,4 @@ $("zone-form").addEventListener("submit", async (e) => {
   } catch (err) {
     alert("failed to save zone");
   }
-});
-
-$("z-cancel").addEventListener("click", () => {
-  $("draw-zone-modal").hidden = true;
 });
