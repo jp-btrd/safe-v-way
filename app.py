@@ -28,6 +28,11 @@ from shapely.geometry import Polygon, Point
 import osmnx as ox
 from flask import Flask, jsonify, render_template, request, send_from_directory, session
 
+import pywebpush
+from pywebpush import webpush, WebPushException
+
+from urllib.parse import urlparse
+
 # ---------- FILE LOCATIONS (built from this file's folder, so it works from anywhere) ----------
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(BASE_DIR, "data")
@@ -37,6 +42,12 @@ BLOCKED_PATH = os.path.join(DATA_DIR, "blocked.json")
 REPORTS_PATH = os.path.join(DATA_DIR, "reports.json")
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+ALERTS_PATH = os.path.join(DATA_DIR, "alerts.json")
+
+VAPID_PRIVATE_KEY = os.path.join(BASE_DIR, "private_key.pem")
+VAPID_PUBLIC_KEY = "BCUXQaqesRh7ustfLR3tiyJj2AKOYx2pNU_3Dq7PAAeAPZH0elonoyBBR8aOglbUk-qrtaAnwehXZ6GcIy7NJZ8"
+VAPID_CLAIMS = {"sub": "mailto:admin@safevway.com"}
 
 # ---------- SETTINGS ----------
 WALK_SPEED_M_PER_S = 1.2      # assumed evacuation walking speed (about 72 m/min); an assumption, not measured
@@ -74,6 +85,23 @@ def save_json(path, data):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
 
+def send_push_notification(subscription_info, title, body):
+    try:
+        webpush(
+            subscription_info=subscription_info,
+            data=json.dumps({"title": title, "body": body}),
+            vapid_private_key=VAPID_PRIVATE_KEY,
+            vapid_claims=dict(VAPID_CLAIMS),
+            ttl=86400,
+            timeout=10,
+        )
+        print("push success")
+    except WebPushException as ex:
+        status = ex.response.status_code if ex.response is not None else None
+        host = urlparse(subscription_info["endpoint"]).netloc
+        print(f"push fail ({host}, {status}) - {ex}")
+    except Exception as ex:
+        print(f"push fail - {ex}")
 
 # ---------- LOAD EVERYTHING AT STARTUP ----------
 if not os.path.exists(GRAPH_PATH):
@@ -123,6 +151,7 @@ personnel = {}
 #  "status": "pending", "created_at": "2026-11-17T09:30:00+00:00"}
 # Status will become "approved" or "rejected" when the admin reviews it (Step 5).
 reports = load_json(REPORTS_PATH, [])
+alerts = load_json(ALERTS_PATH, [])
 
 # ---------- ROUTING LOGIC ----------
 def zone_is_open(z):
@@ -474,6 +503,14 @@ def api_submit_report():
         save_json(REPORTS_PATH, reports)
         bump_version()
 
+        for a in alerts:
+            if a.get("is_admin") and a.get("push_subscription"):
+                send_push_notification(
+                    a["push_subscription"], 
+                    f"New {report_type.upper()} Report", 
+                    report["description"]
+                )
+
     return jsonify(ok=True, id=report["id"], message="Report received. An admin will review it."), 201
 
 # api for on-site personnel
@@ -495,6 +532,10 @@ def update_personnel():
             personnel.pop(pid, None)
         bump_version()
     return jsonify(ok=True)
+
+@app.route("/sw.js")
+def serve_sw():
+    return send_from_directory(BASE_DIR, "sw.js")
 
 @app.route("/uploads/<path:filename>")
 def serve_upload(filename):
@@ -671,6 +712,35 @@ def admin_verify_fire(report_id):
                     r["radius"] = int(data["radius"])
                 save_json(REPORTS_PATH, reports)
                 bump_version()
+
+                fire_radius = int(data.get("radius", 50))
+                print(f"\n--- VERIFYING FIRE: checking {len(alerts)} alerts ---")
+                for a in alerts:
+                    if a.get("is_admin"):
+                        continue
+                    
+                    triggered = False
+                    triggered_loc = None
+                    
+                    for loc in a.get("locations", []):
+                        dist = haversine_m(r["lat"], r["lon"], loc["lat"], loc["lon"])
+                        print(f"User {a['client_id']} - Location '{loc['label']}': Distance is {round(dist)}m, trigger threshold is {fire_radius + loc['radius']}m")
+                        if dist <= (fire_radius + loc["radius"]):
+                            print(f"--> TRIGGERED for {loc['label']}!")
+                            triggered = True
+                            triggered_loc = loc["label"]
+                            break
+                    
+                    if triggered:
+                        if a.get("push_subscription"):
+                            send_push_notification(
+                                a["push_subscription"],
+                                "FIRE NEARBY!",
+                                f"A verified fire is near your {triggered_loc} location, Evacuate if necessary."
+                            )
+                        if a.get("phone"):
+                            print(f"[simulated sms to {a['phone']}]: FIRE ALERT near {triggered_loc}!")
+
                 return jsonify(ok=True, report=r)
     return jsonify(ok=False, message="No such report."), 404
 
@@ -953,6 +1023,38 @@ def admin_remove_block():
         save_json(BLOCKED_PATH, blocked_list)
         bump_version()
         return jsonify(ok=True)
+
+@app.route("/api/alerts/subscribe", methods=["POST"])
+def alerts_subscribe():
+    data = request.get_json(silent=True) or {}
+    client_id = str(data.get("client_id"))
+    sub = data.get("subscription")
+    is_admin = bool(data.get("is_admin", False))
+    
+    with lock:
+        user = next((a for a in alerts if a["client_id"] == client_id), None)
+        if not user:
+            user = {"client_id": client_id, "is_admin": is_admin, "locations": [], "phone": ""}
+            alerts.append(user)
+        user["push_subscription"] = sub
+        save_json(ALERTS_PATH, alerts)
+    return jsonify(ok=True)
+
+@app.route("/api/alerts/update", methods=["POST"])
+def alerts_update():
+    data = request.get_json(silent=True) or {}
+    client_id = str(data.get("client_id"))
+    phone = str(data.get("phone", ""))
+    locations = data.get("locations", [])
+
+    with lock:
+        user = next((a for a in alerts if a["client_id"] == client_id), None)
+        if user:
+            user["phone"] = phone
+            user["locations"] = locations
+            save_json(ALERTS_PATH, alerts)
+            return jsonify(ok=True)
+    return jsonify(ok=False, message="user not found"), 404
 
 if __name__ == "__main__":
     # host="0.0.0.0" lets phones on the same Wi-Fi reach the laptop.

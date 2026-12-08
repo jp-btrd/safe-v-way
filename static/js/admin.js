@@ -723,3 +723,52 @@ $("zone-form").addEventListener("submit", async (e) => {
     alert("failed to save zone");
   }
 });
+
+// --------- push notifs --------
+let adminClientId = localStorage.getItem("svw_admin_client_id");
+if (!adminClientId) {
+  adminClientId = Math.random().toString(36).substring(2);
+  localStorage.setItem("svw_admin_client_id", adminClientId);
+}
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js');
+}
+
+$("admin-alerts-btn").addEventListener("click", async () => {
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') return alert("allow notifications");
+
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array("BCUXQaqesRh7ustfLR3tiyJj2AKOYx2pNU_3Dq7PAAeAPZH0elonoyBBR8aOglbUk-qrtaAnwehXZ6GcIy7NJZ8")
+    });
+
+    await fetch("/api/alerts/subscribe", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ client_id: adminClientId, subscription: sub, is_admin: true })
+    });
+
+    alert("Admin alerts enabled!");
+    $("admin-alerts-btn").textContent = "Alerts Enabled";
+    $("admin-alerts-btn").style.background = "#0A7A4A";
+  } catch (err) {
+    console.error(err);
+    alert("failed admin alerts: " + err.message);
+  }
+});
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding)
+    .replace(/\-/g, '+')
+    .replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}

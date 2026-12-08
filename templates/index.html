@@ -67,6 +67,7 @@
         <h1 id="safety-title">Are you safe?</h1>
         <p id="safety-desc">If you need to evacuate, this will guide you to the nearest evacuation center with available space.</p>
         <button id="btn-evacuate" class="btn-primary lg">Evacuate Now</button>
+        <button id="btn-modify-alerts" class="btn-primary lg" style="background: var(--blue); margin-top: 12px;">Modify Alerts</button>
       </div>
 
       <div class="section-title">
@@ -174,6 +175,45 @@
       <span>Profile</span>
     </button>
   </nav>
+
+    <!-- Alerts Panel -->
+  <div id="alerts-panel" class="modal-overlay" hidden>
+    <div class="modal-content" style="max-width: 500px;">
+      <div class="modal-header">
+        <b>Emergency Alerts</b>
+        <button id="alerts-close" class="danger" style="min-height: 40px;">X</button>
+      </div>
+      <label>Phone Number (+639171234567)</label>
+      <input type="text" id="alert-phone" placeholder="+63...">
+      
+      <label style="margin-top: 20px; display: block;">Locations (Max 3)</label>
+      <div id="alert-locations-list" style="margin-top: 10px;"></div>
+      <button id="btn-add-location" class="primary" style="margin-top: 10px; width: 100%;">+ Add Location</button>
+
+      <div class="btn-row" style="margin-top: 20px;">
+        <button id="alerts-save" class="primary">Enable Notifications & Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="alert-map-modal" class="modal-overlay" hidden>
+    <div class="modal-content" style="max-width: 800px; height: 80vh; display: flex; flex-direction: column;">
+      <div class="modal-header">
+        <b>Add Location</b>
+        <button id="alert-map-cancel" class="danger" style="min-height: 40px;">Cancel</button>
+      </div>
+      <div id="alert-map" style="flex: 1; border-radius: 0 0 8px 8px;"></div>
+      <div style="padding-top: 12px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center;">
+        <div style="display: flex; gap: 10px; align-items: center;">
+          <label style="margin: 0;">Label:</label>
+          <input type="text" id="alert-loc-label" placeholder="Home, Work" style="width: 120px; padding: 8px;">
+          <label style="margin: 0;">Radius:</label>
+          <input type="number" id="alert-loc-radius" value="100" style="width: 80px; padding: 8px;">
+        </div>
+        <button id="alert-map-save" class="primary">Confirm Location</button>
+      </div>
+    </div>
+  </div>
 
   <div id="toast" hidden></div>
 

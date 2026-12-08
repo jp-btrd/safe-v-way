@@ -46,6 +46,14 @@ let reportLatLng = null;
 let sending = false;
 let chosenPhoto = null;
 
+let clientId = localStorage.getItem("svw_client_id");
+if (!clientId) {
+  clientId = Math.random().toString(36).substring(2);
+  localStorage.setItem("svw_client_id", clientId); 
+} 
+let alertLocations = []; 
+let aMap = null, aMarker = null, aCircle = null;
+
 // ---------- SMALL HELPERS ----------
 const $ = (id) => document.getElementById(id);
 
@@ -965,3 +973,119 @@ $("report-photo-cam").addEventListener("change", onPhotoPicked);
 initMaps();
 poll(); // once right away
 setInterval(poll, POLL_MS); // then every few seconds
+
+// ---------- ALERTS SYSTEM ----------
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').then(reg => {
+    window.swRegistration = reg;
+  });
+}
+
+const alertsPanel = $("alerts-panel");
+const alertMapModal = $("alert-map-modal");
+
+$("btn-modify-alerts").addEventListener("click", () => {
+  alertsPanel.hidden = false;
+  renderAlertLocations();
+});
+
+$("alerts-close").addEventListener("click", () => alertsPanel.hidden = true);
+
+function renderAlertLocations() {
+  const list = $("alert-locations-list");
+  if (alertLocations.length === 0) {
+    list.innerHTML = '<p class="meta">No locations set.</p>';
+    return;
+  }
+  list.innerHTML = alertLocations.map((loc, i) => `
+    <div style="background: #f0f0f0; padding: 10px; border-radius: 6px; margin-bottom: 8px; display: flex; justify-content: space-between;">
+      <div><b>${esc(loc.label)}</b> - ${loc.radius}m radius</div>
+      <button onclick="removeAlertLocation(${i})" class="danger" style="min-height: 30px; padding: 0 10px;">X</button>
+    </div>
+  `).join('');
+}
+
+window.removeAlertLocation = (i) => {
+  alertLocations.splice(i, 1);
+  renderAlertLocations();
+};
+
+$("btn-add-location").addEventListener("click", () => {
+  if (alertLocations.length >= 3) return alert("Max 3 locations allowed.");
+  alertMapModal.hidden = false;
+  
+  if (!aMap) {
+    aMap = L.map("alert-map").setView(CENTER, 16);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png").addTo(aMap);
+    aMap.on("click", (e) => {
+      if (aMarker) aMap.removeLayer(aMarker);
+      if (aCircle) aMap.removeLayer(aCircle);
+      aMarker = L.marker(e.latlng).addTo(aMap);
+      aCircle = L.circle(e.latlng, { radius: 100, color: "#0B5CAD", fillOpacity: 0.2 }).addTo(aMap);
+      aMarker.latlng = e.latlng;
+    });
+  }
+  setTimeout(() => aMap.invalidateSize(), 100);
+});
+
+$("alert-map-cancel").addEventListener("click", () => alertMapModal.hidden = true);
+
+$("alert-loc-radius").addEventListener("input", (e) => {
+  if (aCircle && aMarker) aCircle.setRadius(parseInt(e.target.value) || 100);
+});
+
+$("alert-map-save").addEventListener("click", () => {
+  if (!aMarker || !aMarker.latlng) return alert("Click the map to drop a pin.");
+  const label = $("alert-loc-label").value.trim() || "My Location";
+  const radius = parseInt($("alert-loc-radius").value) || 100;
+  
+  alertLocations.push({ label, radius, lat: aMarker.latlng.lat, lon: aMarker.latlng.lng });
+  alertMapModal.hidden = true;
+  renderAlertLocations();
+});
+
+$("alerts-save").addEventListener("click", async () => {
+  const phone = $("alert-phone").value.trim();
+  if (!phone) return alert("enter phone num");
+  
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') return alert("allow notifs");
+
+    const reg = await navigator.serviceWorker.ready;
+    
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array("BCUXQaqesRh7ustfLR3tiyJj2AKOYx2pNU_3Dq7PAAeAPZH0elonoyBBR8aOglbUk-qrtaAnwehXZ6GcIy7NJZ8")
+    });
+
+    await fetch("/api/alerts/subscribe", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ client_id: clientId, subscription: sub, is_admin: false })
+    });
+
+    await fetch("/api/alerts/update", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ client_id: clientId, phone: phone, locations: alertLocations })
+    });
+
+    alert("alert saved");
+    alertsPanel.hidden = true;
+  } catch (err) {
+    console.error(err);
+    alert("failed to save alerts error: " + err.message);
+  }
+});
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding)
+    .replace(/\-/g, '+')
+    .replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}

@@ -1,0 +1,58 @@
+[
+  {
+    "client_id": "lls4vvk7i0i",
+    "is_admin": false,
+    "locations": [
+      {
+        "label": "home",
+        "radius": 100,
+        "lat": 14.684583422937498,
+        "lon": 120.99082231521608
+      }
+    ],
+    "phone": "+639972308160",
+    "push_subscription": {
+      "endpoint": "https://wns2-bl2p.notify.windows.com/w/?token=BQYAAAAAZSxQb7jHaw%2bPa1AcwYBbUM4%2bwbl8RDBPwO1XkeLolmoP75%2fYxwFConMUmc%2f%2b10YkEmRLBsGgy517%2bGYRAzE1kZ5RgcLeeM5xO9wwDKNzUFDL5Hjobz1lzUEkzqvzp3ClJE3DcwsB8tp9JtcaU5G2eJtGcNpqHKQQxg217pC5dC%2fYRQe3iY4gOqujldYFnUiZ0DkIKY%2bfb5Wa926uRjibB0zUaH%2f6Mok%2b46ZN%2fi6YDmYtSVESGi3hSpKKn%2bxIbcnQuzK9J0efsbTCaIk9ei1YZSJmUj0aSdSeHQCN8MYBzp3T1ZpvTUH0OAwhoRk50Tc%3d",
+      "expirationTime": null,
+      "keys": {
+        "p256dh": "BAxE87kxnwYX2PgcUDe6dkbI8bqisGZ23WOpEZgFEOwIgRz_nYRBOvi21OzjkgHP-4-mf0lv_GavbyqVTxLwTuI",
+        "auth": "B1d2cw_gPYFImpcoaRBB4Q"
+      }
+    }
+  },
+  {
+    "client_id": "7usfpp43k27",
+    "is_admin": true,
+    "locations": [],
+    "phone": "",
+    "push_subscription": {
+      "endpoint": "https://wns2-bl2p.notify.windows.com/w/?token=BQYAAABTDug0%2fqHOYwKBAy1ZrfxiAUTq1o8j9p89s2%2boN7VldcQeuRDQnixnMqzLk9zaM21%2fs9LoLEQmeKdBIvpto0joWfmuJvD5lOdVXTkT0E6njqeTXohT%2fBfGZRG0V3otThxMmwK8ego0rg1wU9jSv0IUjiHDrdp8Soz5SpuozrZKJIGianLWaDbaDSl4P7zx9cC4478AdyvD417QrQXrKvJbsKMcHiSn467N18RAU6Cjkl5NS5authaXgLyORW9Uj%2f%2bjmasi0bKamNUrbFeDDDbFag1WB7%2br%2bVWsmA%2bZZ0YQXS8ZSPsN2OALvX4VgOkBEz4%3d",
+      "expirationTime": null,
+      "keys": {
+        "p256dh": "BLQBsXYC2fTHgwrqvle8nUBtlR9J1yzfdm9oWNApvF-NdtgnpybW5aqjbyvCVm7m_A-XN-EY3B5G5GUlcw7z83M",
+        "auth": "QNpTS47J8palH1pq-VzSIA"
+      }
+    }
+  },
+  {
+    "client_id": "4mmozaysg1g",
+    "is_admin": false,
+    "locations": [
+      {
+        "label": "home",
+        "radius": 100,
+        "lat": 14.684858636595502,
+        "lon": 120.98947048187257
+      }
+    ],
+    "phone": "+639972308160",
+    "push_subscription": {
+      "endpoint": "https://wns2-bl2p.notify.windows.com/w/?token=BQYAAABTDug0%2fqHOYwKBAy1ZrfxiAUTq1o8j9p89s2%2boN7VldcQeuRDQnixnMqzLk9zaM21%2fs9LoLEQmeKdBIvpto0joWfmuJvD5lOdVXTkT0E6njqeTXohT%2fBfGZRG0V3otThxMmwK8ego0rg1wU9jSv0IUjiHDrdp8Soz5SpuozrZKJIGianLWaDbaDSl4P7zx9cC4478AdyvD417QrQXrKvJbsKMcHiSn467N18RAU6Cjkl5NS5authaXgLyORW9Uj%2f%2bjmasi0bKamNUrbFeDDDbFag1WB7%2br%2bVWsmA%2bZZ0YQXS8ZSPsN2OALvX4VgOkBEz4%3d",
+      "expirationTime": null,
+      "keys": {
+        "p256dh": "BLQBsXYC2fTHgwrqvle8nUBtlR9J1yzfdm9oWNApvF-NdtgnpybW5aqjbyvCVm7m_A-XN-EY3B5G5GUlcw7z83M",
+        "auth": "QNpTS47J8palH1pq-VzSIA"
+      }
+    }
+  }
+]
