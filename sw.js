@@ -1,31 +1,21 @@
-self.addEventListener('push', function(event) {
-  if (event.data) {
-    const data = event.data.json();
-    const options = {
-      body: data.body,
-      icon: '/static/assets/logo.png',
-      badge: '/static/assets/logo.png',
-      vibrate: [200, 100, 200, 100, 200, 100, 200]
-    };
-    event.waitUntil(
-      self.registration.showNotification(data.title, options)
-    );
-  }
+self.addEventListener('push', event => {
+  if (!event.data) return;
+  const data = event.data.json();
+  event.waitUntil(self.registration.showNotification(data.title, {
+    body: data.body,
+    icon: '/static/assets/logo.png',
+    vibrate: [200, 100, 200],
+    data: { url: data.url || '/' }
+  }));
 });
 
-self.addEventListener('notificationclick', function(event) {
+self.addEventListener('notificationclick', event => {
   event.notification.close();
+  const path = event.notification.data?.url || '/';
   event.waitUntil(
-    clients.matchAll({ type: 'window' }).then(windowClients => {
-      for (var i = 0; i < windowClients.length; i++) {
-        var client = windowClients[i];
-        if (client.url === '/' && 'focus' in client) {
-          return client.focus();
-        }
-      }
-      if (clients.openWindow) {
-        return clients.openWindow('/');
-      }
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+      const open = list.find(c => new URL(c.url).pathname === path);
+      return open ? open.focus() : clients.openWindow(path);
     })
   );
 });

@@ -85,11 +85,11 @@ def save_json(path, data):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
 
-def send_push_notification(subscription_info, title, body):
+def send_push_notification(subscription_info, title, body, url="/"):
     try:
         webpush(
             subscription_info=subscription_info,
-            data=json.dumps({"title": title, "body": body}),
+            data=json.dumps({"title": title, "body": body, "url": url}),
             vapid_private_key=VAPID_PRIVATE_KEY,
             vapid_claims=dict(VAPID_CLAIMS),
             ttl=86400,
@@ -102,6 +102,12 @@ def send_push_notification(subscription_info, title, body):
         print(f"push fail ({host}, {status}) - {ex}")
     except Exception as ex:
         print(f"push fail - {ex}")
+
+def push_in_background(jobs):
+    def run():
+        for job in jobs:
+            send_push_notification(*job)
+    threading.Thread(target=run, daemon=True).start()
 
 # ---------- LOAD EVERYTHING AT STARTUP ----------
 if not os.path.exists(GRAPH_PATH):
@@ -503,13 +509,12 @@ def api_submit_report():
         save_json(REPORTS_PATH, reports)
         bump_version()
 
-        for a in alerts:
-            if a.get("is_admin") and a.get("push_subscription"):
-                send_push_notification(
-                    a["push_subscription"], 
-                    f"New {report_type.upper()} Report", 
-                    report["description"]
-                )
+        push_in_background([
+            (a["push_subscription"], f"New {report_type.upper()} Report",
+             report["description"], "/admin")
+            for a in alerts
+            if a.get("is_admin") and a.get("push_subscription")
+        ])
 
     return jsonify(ok=True, id=report["id"], message="Report received. An admin will review it."), 201
 
@@ -715,6 +720,7 @@ def admin_verify_fire(report_id):
 
                 fire_radius = int(data.get("radius", 50))
                 print(f"\n--- VERIFYING FIRE: checking {len(alerts)} alerts ---")
+                jobs = []
                 for a in alerts:
                     if a.get("is_admin"):
                         continue
@@ -733,14 +739,12 @@ def admin_verify_fire(report_id):
                     
                     if triggered:
                         if a.get("push_subscription"):
-                            send_push_notification(
-                                a["push_subscription"],
-                                "FIRE NEARBY!",
-                                f"A verified fire is near your {triggered_loc} location, Evacuate if necessary."
-                            )
+                            jobs.append((a["push_subscription"], "FIRE NEARBY!",
+                                f"A verified fire is near your {triggered_loc} location, Evacuate if necessary"))
                         if a.get("phone"):
                             print(f"[simulated sms to {a['phone']}]: FIRE ALERT near {triggered_loc}!")
 
+                push_in_background(jobs)
                 return jsonify(ok=True, report=r)
     return jsonify(ok=False, message="No such report."), 404
 

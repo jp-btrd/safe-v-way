@@ -21,21 +21,32 @@ Routes are only as accurate as OpenStreetMap, which may be missing narrow alleys
 ## Tech stack
 Python, Flask, OSMnx, NetworkX, plain HTML/CSS/JavaScript, Leaflet.js
 
-## Run it
+## Set up on a new device (Windows)
+You need Python, Git and an internet connection.
+
+### 1. Clone and install
 ```bash
 python -m venv venv
-venv\Scripts\activate            # Windows   (macOS/Linux: source venv/bin/activate)
+venv\Scripts\activate
 pip install -r requirements.txt
+winget install --id Cloudflare.cloudflared
+```
+Open a new terminal after installing cloudflared so it is recognized.
 
-# The street graph is already included in data/. To re-download it (needs internet):
-# python download_graph.py
-
-python reset_demo.py             # creates sample reports and resets zones
+## Run a demo
+Terminal 1:
+```bat
+venv\Scripts\activate
 python app.py
 ```
-- Resident map: http://127.0.0.1:5000/
-- Admin page: http://127.0.0.1:5000/admin (demo password: `safevway2026`)
-- On a phone on the same Wi-Fi: `http://<laptop-IP>:5000/`
+Terminal 2:
+```bat
+cloudflared tunnel --url http://localhost:5000
+```
+- Phones: open the `https://....trycloudflare.com` URL that is printed. Add `/admin` for the admin page.
+- Same laptop: http://localhost:5000/ and http://localhost:5000/admin
+
+The tunnel URL changes on every restart, so phones must set locations and enable alerts again.
 
 ## Folder structure
 ```
@@ -46,6 +57,8 @@ reset_demo.py       Resets everything to the demo starting state
 data/               Graph file, safe zones, runtime JSON
 templates/          index.html (resident), admin.html
 static/             CSS and JavaScript
+sw.js               Service worker for push notifications
+private_key.pem     Push signing key (not committed)
 uploads/            Report photos (not committed)
 ```
 

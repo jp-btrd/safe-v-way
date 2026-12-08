@@ -12,6 +12,7 @@ uploads/*
 data/reports.json
 data/blocked.json
 data/graph_preview.png
+data/alerts.json
 
 # Editor / OS / secrets
 .vscode/

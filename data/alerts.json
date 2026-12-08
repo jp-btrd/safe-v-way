@@ -54,5 +54,26 @@
         "auth": "QNpTS47J8palH1pq-VzSIA"
       }
     }
+  },
+  {
+    "client_id": "qynvnxk6h7h",
+    "is_admin": false,
+    "locations": [
+      {
+        "label": "work",
+        "radius": 100,
+        "lat": 14.684526083126364,
+        "lon": 120.98926663398744
+      }
+    ],
+    "phone": "+639972308160",
+    "push_subscription": {
+      "endpoint": "https://web.push.apple.com/QIwxJzLVAUJDLCZ3WfLpvI_kens7EkqoxnyQeQci2r0hRdolgja4p0OeBYM7zPkuslnZ7hFDSl8sqgZxlCewm3ydEUzFRhklRAOH-sv39HbqsaKcpztCzIaoh5nt8rQTNQICTbLu-AwSLFQQ_vXcFeqOdLMTplyUdHU3fnxUsj8",
+      "expirationTime": null,
+      "keys": {
+        "p256dh": "BKVfTq9PQrBZF47oDAnYdvaDeFrmGt5LffKc2dzSbebZs9cWB9-qdW4Vc1RpptQfl6NF8znr1TDmo2NGLTFxTok",
+        "auth": "IynxR7AxHD-KAwYIaUcdoA"
+      }
+    }
   }
 ]

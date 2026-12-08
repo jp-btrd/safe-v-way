@@ -737,6 +737,9 @@ if ('serviceWorker' in navigator) {
 
 $("admin-alerts-btn").addEventListener("click", async () => {
   try {
+    if (!('Notification' in window) || !('PushManager' in window)) {
+      return alert("add to homescreen");
+    }
     const permission = await Notification.requestPermission();
     if (permission !== 'granted') return alert("allow notifications");
 

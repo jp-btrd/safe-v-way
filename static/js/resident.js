@@ -1049,6 +1049,9 @@ $("alerts-save").addEventListener("click", async () => {
   if (!phone) return alert("enter phone num");
   
   try {
+    if (!('Notification' in window) || !('PushManager' in window)) {
+      return alert("add to homescreen");
+    }
     const permission = await Notification.requestPermission();
     if (permission !== 'granted') return alert("allow notifs");
 
